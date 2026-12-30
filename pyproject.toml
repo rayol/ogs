@@ -1,0 +1,36 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "ogs"
+version = "0.1.0"
+description = "Outlier-based Gene Selection (OGS): gene selection and hierarchical classification"
+readme = "README.md"
+authors = [{ name = "Rayol Neto", email = "rayol.neto@gmail.com" }]
+requires-python = ">=3.10"
+dependencies = [
+    "numpy>=1.24",
+    "pandas>=2.0",
+    "scipy>=1.10",
+    "scikit-learn>=1.3",
+    "xgboost>=2.0",
+    "PyYAML>=6.0",
+    "joblib>=1.3",
+]
+
+[project.optional-dependencies]
+ui = ["streamlit>=1.50", "altair>=5.5"]
+dev = ["pytest"]
+
+[project.urls]
+Article = "https://ieeexplore.ieee.org/abstract/document/9635691/"
+
+[project.scripts]
+ogs = "ogs.cli:main"
+
+[tool.setuptools]
+packages = ["ogs", "ogs.templates"]
+
+[tool.setuptools.package-data]
+"ogs.templates" = ["*.yaml"]

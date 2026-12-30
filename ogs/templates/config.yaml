@@ -1,0 +1,103 @@
+# OGS configuration. Every value below is the default; anything omitted uses the default.
+# [article] = value given in the article (https://ieeexplore.ieee.org/abstract/document/9635691/).
+# Relative paths are resolved from the folder of this file.
+
+data:
+  train: data/train.csv            # .csv, .tsv or .txt (.gz accepted)
+  train_labels: null               # labels file, if the class is not in the matrix
+  test: null                       # independent test set (optional)
+  test_labels: null
+  orientation: samples_in_rows     # samples_in_rows | genes_in_rows (requires *_labels)
+  id_column: null                  # ID column; null = first column
+  label_column: subtype            # column with the class
+  ignore_columns: []               # metadata to discard, e.g. [age, stage]
+  separator: null                  # null = comma for .csv, tab for .tsv/.txt
+  duplicate_genes: error           # error | mean | first
+
+# Step 1: preprocessing
+preprocessing:
+  max_missing_sample: 0.6          # [article] removes samples with more than 60% NA
+  max_missing_gene: 0.6            # [article] removes genes with more than 60% NA
+  log2: false                      # applies log2(x + 1); use with normalized counts/TPM/FPKM
+  normalize: none                  # none | center (median) | zscore | robust, per gene
+  impute: median                   # median | mean | zero (for the classifier only)
+
+# Step 2: outlier detection, within each class
+outlier_detection:
+  iqr:
+    multiplier: 1.5                # [article] limits: Q1 - m*IQR and Q3 + m*IQR
+    reference: sample              # sample: IQR of the genes of each sample (our reading of the article)
+                                   # gene: IQR of each gene over the samples of the other classes
+  min_outlier_fraction: 0.3        # [article] outlier in at least 30% of the class samples
+  min_normal_fraction: 0.5         # [article] normal in at least 50% of the class samples
+  isolation_forest:                # [article] validates the IQR outliers
+    enabled: true
+    n_estimators: 100
+    max_samples: auto
+    contamination: auto            # auto or a fraction in (0, 0.5]; lower = stricter
+
+# Step 3: outlier approach
+outlier_approach:
+  default: opposite                # opposite | normal | both (union of the two)
+  per_class: {}                    # exceptions, e.g. {LumA: normal, LumB: normal}
+  opposite_match: any              # opposite outlier in any or in all of the other classes
+  normal_match: all                # normal in all or in any of the other classes
+  compare_with: all                # all: every other class | remaining: only those left in the hierarchy
+  if_empty: error                  # no candidates: error | other_approach
+
+# Step 4: narrowing of the gene set
+gene_selection:
+  method: rfe                      # rfe [article] | forward | none
+  n_genes: auto                    # auto (cross-validation) | integer | per class, e.g. {Basal: 10, Her2: 8}
+  min_genes: 1                     # limits used when n_genes = auto
+  max_genes: null
+  estimator: svm_linear            # svm_linear | xgboost | classifier (the one chosen below)
+  C: 0.1                           # C of svm_linear
+  cv: 5
+  scoring: f1_macro                # any scikit-learn metric
+  rfe_step: 1                      # genes removed per iteration (integer, or fraction < 1)
+  forward_patience: 5              # stops after N genes in a row without improvement (n_genes = auto)
+  forward_tol: 0.0001              # minimum improvement
+  forward_max_candidates: null     # pre-filters the N best candidates by ANOVA (faster)
+
+# Step 5: hierarchical classification
+hierarchy:
+  order: auto                      # auto or the full list, e.g. [Basal, Her2, LumA, LumB]
+
+classifier:
+  name: svm                        # svm [article] | knn | xgboost
+  search: grid                     # grid: uses 'grid' | fixed: uses 'params'
+  standardize: false               # per-gene z-score inside the classifier
+  cv: 5                            # grid search folds
+  scoring: f1_macro
+  params:                          # fixed hyperparameters; in grid mode, the grid takes precedence
+    svm: {kernel: linear, C: 0.1}  # [article]
+    knn: {n_neighbors: 5}
+    xgboost: {n_estimators: 100, max_depth: 3, learning_rate: 0.1}
+  grid:
+    svm:                           # a list of grids avoids useless combinations
+      - {kernel: [linear], C: [0.01, 0.1, 1, 10, 100]}
+      - {kernel: [rbf], C: [0.1, 1, 10, 100], gamma: [scale, 0.001, 0.01, 0.1]}
+    knn:
+      n_neighbors: [1, 3, 5, 7, 9]
+      weights: [uniform, distance]
+      metric: [euclidean, manhattan]
+    xgboost:
+      n_estimators: [50, 100, 200]
+      max_depth: [2, 3, 5]
+      learning_rate: [0.05, 0.1, 0.3]
+
+# Step 6: evaluation
+evaluation:
+  mode: auto                       # auto (test if data.test is set, otherwise cv) | test | holdout | cv | none
+  test_size: 0.3                   # for holdout
+  folds: 5                         # for cv
+  metrics: [precision, recall, f1, accuracy, mcc, auprc, specificity, npv]
+  auprc_from: labels               # labels: reproduces the article | scores: uses the model scores
+
+output:
+  dir: results
+  save_model: true
+
+seed: 42
+n_jobs: -1                         # -1 = every core
